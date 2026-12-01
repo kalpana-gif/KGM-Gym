@@ -2,6 +2,7 @@ export type Activity = 'unspecified' | 'sedentary' | 'light' | 'moderate' | 'act
 export type Profile = {
   age: number; height: number; weight: number;
   sex: 'unspecified' | 'male' | 'female'; activity: Activity;
+  focus?: 'fat-loss' | 'maintain';
   targetWeight?: number; deficit: number; proteinPercent: number; fatPercent: number;
   preference: 'all' | 'vegetarian'; allergies: string;
   budget: 'low' | 'standard'; cooking: 'kitchen' | 'limited';
@@ -38,7 +39,7 @@ export type Operation = { id: string; owner: string; recordId: string; entity: E
 export type Conflict = { id: string; owner: string; record: LocalRecord; remote: LocalRecord; createdAt: string };
 export const initialProfile: Profile = {
   age: 29, height: 183, weight: 103, sex: 'unspecified', activity: 'unspecified',
-  deficit: 12, proteinPercent: 25, fatPercent: 30, preference: 'all', allergies: '',
+  focus: 'fat-loss', deficit: 12, proteinPercent: 25, fatPercent: 30, preference: 'all', allergies: '',
   budget: 'low', cooking: 'kitchen', experience: 'beginner', equipment: 'none',
   injuries: '', conditions: '', timezone: 'Asia/Colombo', aiConsent: false,
 };

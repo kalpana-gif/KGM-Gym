@@ -71,7 +71,7 @@ test('an expired email link returns to a recoverable sign-in form', async ({page
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('provider rate limits show an inline retry message without losing the diary', async ({page}) => {
+test('provider rate limits show a shared notification and retry option without losing the diary', async ({page}) => {
   const sent = await mockAuth(page,429);
   await page.goto('/');
   await page.getByRole('button',{name:'Account and data',exact:true}).click();

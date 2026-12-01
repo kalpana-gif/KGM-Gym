@@ -43,6 +43,7 @@ export default function FoodComposer({ close, slot = 'lunch', meal, food, initia
   const [estimate, setEstimate] = useState<PhotoEstimate | null>(meal?.data.photoEstimate ?? null);
   const [aiItemIds, setAiItemIds] = useState<string[]>(meal?.data.items.filter(item => item.source === 'photo').map(item => item.id) ?? []);
   const [aiError, setAiError] = useState('');
+  const errorToast = useRef<ReturnType<typeof a.notify.error> | undefined>(undefined);
   const [aiStatus, setAiStatus] = useState<'checking' | 'configured' | 'unavailable'>('checking');
   const [online, setOnline] = useState(navigator.onLine);
   const active = useRef(false);
@@ -80,6 +81,7 @@ export default function FoodComposer({ close, slot = 'lunch', meal, food, initia
     setItems(previous => previous.filter(item => !aiItemIds.includes(item.id)));
     setUnresolved(previous => previous.filter(row => row.source !== 'photo'));
     setAiItemIds([]); setEstimate(null); setAiError('');
+    if (errorToast.current !== undefined) { a.notify.dismiss(errorToast.current);errorToast.current = undefined; }
   };
   const unavailable = !online ? 'You’re offline. Save this photo for later or search foods now.'
     : aiStatus === 'checking' ? 'Checking photo AI…'
@@ -87,9 +89,10 @@ export default function FoodComposer({ close, slot = 'lunch', meal, food, initia
     : '';
   const analyze = async () => {
     if (active.current) return;
-    if (unavailable || !consent) { setAiError(unavailable || 'Allow photo sharing before requesting an estimate.'); return; }
+    if (unavailable || !consent) { const message=unavailable || 'Allow photo sharing before requesting an estimate.';setAiError(message);errorToast.current = a.notify.warning(message);return; }
     if (!start('analyzing')) return;
     setAiError('');
+    if (errorToast.current !== undefined) { a.notify.dismiss(errorToast.current);errorToast.current = undefined; }
     try {
       if (!photo) throw new Error('Choose a meal photo first.');
       const result = await estimatePhoto({ ...photo, description, consent: true });
@@ -98,11 +101,12 @@ export default function FoodComposer({ close, slot = 'lunch', meal, food, initia
       setUnresolved(previous => previous.filter(row => row.source !== 'photo'));
       setAiItemIds(added.map(item => item.id));
       setEstimate(result);
-      a.toast('Photo estimated. Check the foods and portions below before saving.');
+      a.notify.success('Photo estimated. Check the foods and portions below before saving.');
       const profile = a.rows.find(r => r.entity === 'profiles');
       if (profile && !a.profile.aiConsent) await a.run(() => save(a.owner, 'profiles', { ...a.profile, aiConsent: true }, profile.id));
     } catch (error) {
-      setAiError(error instanceof Error ? error.message : 'Photo AI is unavailable. Try again or search foods.');
+      const message=error instanceof Error ? error.message : 'Photo AI is unavailable. Try again or search foods.';
+      setAiError(message);errorToast.current = a.notify.error(message);
     } finally { finish(); }
   };
   const prepare = async (file: File) => {
@@ -168,7 +172,7 @@ export default function FoodComposer({ close, slot = 'lunch', meal, food, initia
       <label className="checkbox"><input type="checkbox" disabled={busy} checked={consent} onChange={e => setConsent(e.target.checked)} /><span>Allow Google Gemini to analyze this photo and description. Free-tier content may be used to improve its products.</span></label>
       <p className="fineprint">Only this meal is shared. Your identity, health profile and diary are excluded.</p>
       <div className="button-row"><button className={`btn primary ${activity === 'analyzing' ? 'btn-busy' : ''}`} disabled={busy || !photo || !consent || Boolean(unavailable)} onClick={() => void analyze()}>{activity === 'analyzing' ? <BusyGlyph /> : <Sparkles size={16} />}{activity === 'analyzing' ? 'Estimating…' : estimate ? 'Estimate again' : 'Estimate calories'}</button><button className="btn secondary" disabled={!photo || busy} onClick={() => void storeDraft()}>{activity === 'draft' ? <BusyGlyph /> : <Save size={16} />}{activity === 'draft' ? 'Saving draft…' : 'Save offline draft'}</button></div>
-      {aiError && <div className="warning" role="alert"><p>{aiError}</p><button className="btn secondary" onClick={() => selectMode('manual')}>Search foods instead</button></div>}
+      {aiError && <button className="btn secondary" onClick={() => selectMode('manual')}>Search foods instead</button>}
       <p className="fineprint">Photo calories are approximate. Oil, sauces and portion sizes can change the result.</p>
       {draftRows.length > 0 && <details className="details"><summary>Saved photo drafts ({draftRows.length})</summary>{draftRows.map(r => <div className="button-row" key={r.id}><button className="text-btn" disabled={busy} onClick={() => { resetPhotoReview(); const d = r.data as PhotoDraft; setPhoto({ mime: d.mime, base64: d.base64 }); setDescription(d.description); setDate(d.date); setDraftId(r.id); }}>Open {((r.data as PhotoDraft).description || 'meal draft').slice(0, 40)} · {(r.data as PhotoDraft).date}</button><button className="icon-btn" aria-label="Delete photo draft" onClick={() => void a.run(() => remove(r), 'Photo draft deleted.')}><Trash2 size={15} /></button></div>)}</details>}
       {estimate && <div className="estimate-box" role="region" aria-label="Photo estimate"><h3>Photo estimate: {Math.round(estimate.foods.reduce((sum, food) => sum + food.kcalMin, 0))}–{Math.round(estimate.foods.reduce((sum, food) => sum + food.kcalMax, 0))} kcal</h3><p>The foods are filled in below. Check their names, portions and calories before saving.</p><p>Known foods use their nutrition references. Other foods use editable AI estimates.</p><details><summary>What AI saw & why it may vary</summary><p className="fineprint">{estimate.uncertainty}</p>{estimate.foods.map((food, index) => <div key={index} className="ai-item"><strong>{food.name} · about {Math.round(food.grams)} g</strong><small>{Math.round(food.kcalMin)}–{Math.round(food.kcalMax)} kcal</small><p>{food.assumptions}</p></div>)}</details></div>}

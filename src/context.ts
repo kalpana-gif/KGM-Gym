@@ -1,9 +1,10 @@
 import { createContext, useContext } from 'react';
 import type { Conflict, Food, LocalRecord, Meal, Profile, Target } from './types';
 import type { CloudSyncState } from './lib/cloud';
+import type { notify } from './lib/notifications';
 export type AppContext = {
   owner: string; rows: LocalRecord[]; profile: Profile; date: string; setDate: (s: string) => void;
-  target?: Target; foods: Food[]; toast: (s: string) => void;
+  target?: Target; foods: Food[]; notify: typeof notify;
   run: (task: () => Promise<unknown>, message?: string) => Promise<void>;
   working: boolean;
   openProfile: () => void; openAccount: () => void;

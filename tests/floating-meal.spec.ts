@@ -101,7 +101,7 @@ for (const width of [320, 390, 1000, 1440]) {
     await expect(page.getByRole('button', { name: /Floating photo meal/ })).toHaveCount(1);
     await expect(page.locator('.review-section')).toHaveCount(0);
     await expect(page.locator('.calorie-stats').getByText('375 kcal', { exact: true })).toBeVisible();
-    const savedToast = page.locator('.toast').filter({ hasText: 'Meal saved. Your daily totals are updated.' });
+    const savedToast = page.locator('.Toastify__toast').filter({ hasText: 'Meal saved. Your daily totals are updated.' });
     await expect(savedToast).toBeVisible();
     const fabBounds = await page.getByRole('button', { name: 'Add meal from photo', exact: true }).boundingBox();
     await expect.poll(async () => {
@@ -175,5 +175,5 @@ test('mobile data saving uses the top bar without covering page content', async 
   await page.screenshot({ path: 'artifacts/kgm-fit-mobile-data-saving.png' });
   await page.evaluate(() => (window as unknown as { releaseMealSave: () => void }).releaseMealSave());
   await expect(connection).toHaveAttribute('aria-label', 'Saved on device');
-  await expect(page.locator('.toast').filter({ hasText: 'Weigh-in saved.' })).toBeVisible();
+  await expect(page.locator('.Toastify__toast').filter({ hasText: 'Weigh-in saved.' })).toBeVisible();
 });

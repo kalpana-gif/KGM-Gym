@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { CircleUserRound, Dumbbell, Ruler, Utensils } from 'lucide-react';
+import { CircleUserRound, Dumbbell, Flame, Ruler, Scale, Utensils } from 'lucide-react';
 import { useApp } from '../context';
 import { Modal } from './ui';
 import { SegmentHighlight, SlidingContent } from './motion';
-import { activities, energy, localDate, macroTargets, proposedTarget } from '../lib/calories';
+import BusyIndicator, { BusyGlyph } from './BusyIndicator';
+import { activities, energy, localDate, macroTargets, nutritionFocus, proposedTarget } from '../lib/calories';
 import { save } from '../lib/db';
 import type { Profile, Weight } from '../types';
 
@@ -16,7 +17,7 @@ type ProfileTab = typeof tabs[number]['key'];
 
 export default function ProfileEditor({ close }: { close: () => void }) {
   const a = useApp();
-  const [p, setP] = useState<Profile>({ ...a.profile });
+  const [p, setP] = useState<Profile>({ ...a.profile, focus: nutritionFocus(a.profile) });
   const [reviewed, setReviewed] = useState(false);
   const [tab, setTab] = useState<ProfileTab>('body');
   const [direction, setDirection] = useState(1);
@@ -28,8 +29,13 @@ export default function ProfileEditor({ close }: { close: () => void }) {
   const today = localDate(p.timezone);
   const target = proposedTarget(p, today);
   const macros = target && macroTargets(target);
+  const focus = nutritionFocus(p);
   const field = (key: keyof Profile, value: unknown) => {
     setP(prev => ({ ...prev, [key]: value }));
+    setReviewed(false);
+  };
+  const selectFocus = (next: NonNullable<Profile['focus']>) => {
+    setP(prev => ({ ...prev, focus: next, deficit: next === 'fat-loss' && prev.deficit === 0 ? 12 : prev.deficit }));
     setReviewed(false);
   };
   const selectTab = (next: ProfileTab) => {
@@ -63,9 +69,9 @@ export default function ProfileEditor({ close }: { close: () => void }) {
           selectTab('body');
           throw new Error('Enter valid adult age, height and weight.');
         }
-        if (p.targetWeight !== undefined && (!Number.isFinite(p.targetWeight) || p.targetWeight < 30 || p.targetWeight >= p.weight)) {
+        if (p.targetWeight !== undefined && (!Number.isFinite(p.targetWeight) || p.targetWeight < 30 || p.targetWeight > 350)) {
           selectTab('body');
-          throw new Error('Choose a lower target weight of at least 30 kg, or leave it blank.');
+          throw new Error('Enter a goal weight between 30 and 350 kg, or leave it blank.');
         }
         if (!Number.isFinite(p.deficit) || p.deficit < 0 || p.deficit > 15
           || !Number.isFinite(p.proteinPercent) || p.proteinPercent < 10 || p.proteinPercent > 35
@@ -90,6 +96,7 @@ export default function ProfileEditor({ close }: { close: () => void }) {
 
   return <Modal title="Your profile" headingIcon={<CircleUserRound size={24} aria-hidden="true" />}
     close={close} wide busy={saving} className="profile-modal"
+    activity={saving ? <BusyIndicator title="Saving your profile…" detail="Updating your details and approved daily target." /> : undefined}
     navigation={<div className="profile-navigation">
       <div className="profile-tabs segmented-control" role="tablist" aria-label="Profile sections">
         {tabs.map((item, index) => <button key={item.key} type="button" role="tab"
@@ -114,6 +121,7 @@ export default function ProfileEditor({ close }: { close: () => void }) {
         </label>
       </>}
       <button className="btn primary full" type="submit" form={`${id}-form`} disabled={saving}>
+        {saving && <BusyGlyph />}
         {saving ? 'Saving your profile…' : target ? 'Confirm & save my target' : 'Save details · keep estimates as a range'}
       </button>
     </div>}>
@@ -121,6 +129,20 @@ export default function ProfileEditor({ close }: { close: () => void }) {
       <SlidingContent activeKey={tab} direction={direction}>
       <section role="tabpanel" tabIndex={0} id={`${id}-panel-body`} aria-labelledby={`${id}-tab-body`} hidden={tab !== 'body'}>
           <p className="subtext">Your measurements help estimate your daily food target.</p>
+          <fieldset className="profile-focus">
+            <legend>Your focus</legend>
+            <div className="profile-focus-options">
+              {([
+                { key: 'fat-loss', label: 'Fat loss', detail: 'A modest calorie deficit', icon: Flame },
+                { key: 'maintain', label: 'Maintain weight', detail: 'Match your calorie needs', icon: Scale },
+              ] as const).map(item => <label key={item.key} className={`profile-focus-option${focus === item.key ? ' selected' : ''}`}>
+                <input className="sr-only" type="radio" name={`${id}-focus`} value={item.key}
+                  checked={focus === item.key} onChange={() => selectFocus(item.key)} />
+                <item.icon size={20} aria-hidden="true" />
+                <span><strong>{item.label}</strong><small>{item.detail}</small></span>
+              </label>)}
+            </div>
+          </fieldset>
           <div className="form-grid three">
             <label>Age<input type="number" required min="18" max="100" value={p.age} onChange={event => field('age', +event.target.value)} /></label>
             <label>Height · cm<input type="number" required min="100" max="230" value={p.height} onChange={event => field('height', +event.target.value)} /></label>
@@ -132,18 +154,26 @@ export default function ProfileEditor({ close }: { close: () => void }) {
           </div>
           {p.activity !== 'unspecified' && <p className="fineprint">{activities[p.activity].detail}. This multiplier is an approximate starting assumption.</p>}
           <div className="form-grid">
-            <label>Optional goal weight · kg<input type="number" min="30" max={p.weight - .1} step=".1" placeholder="Choose when you’re ready" value={p.targetWeight ?? ''} onChange={event => field('targetWeight', event.target.value ? +event.target.value : undefined)} /></label>
-            <label>Moderate deficit · {p.deficit}%<input type="range" min="0" max="15" step="1" value={p.deficit} onChange={event => field('deficit', +event.target.value)} /></label>
+            <label>Optional goal weight · kg<input type="number" min="30" max="350" step=".1" placeholder="Choose when you’re ready" value={p.targetWeight ?? ''} onChange={event => field('targetWeight', event.target.value ? +event.target.value : undefined)} /></label>
+            {focus === 'fat-loss' && <label>Moderate deficit · {p.deficit}%<input type="range" min="1" max="15" step="1" value={p.deficit} onChange={event => field('deficit', +event.target.value)} /></label>}
           </div>
+          <p className="fineprint">Goal weight is optional. Your daily calorie estimate uses your current weight and activity level.</p>
           <div className="calculator-result">
             <p className="eyebrow">YOUR ESTIMATES</p>
             <div className="calc-values">
               <div><small>Resting energy</small><strong>{e.restingMin === e.restingMax ? e.restingMin : `${e.restingMin}–${e.restingMax}`}</strong><small>kcal / day</small></div>
-              <div><small>Maintenance</small><strong>{e.complete ? e.min : `${e.min}–${e.max}`}</strong><small>kcal / day</small></div>
-              <div><small>Proposed food target</small><strong>{target?.kcal ?? '—'}</strong><small>{target ? 'kcal / day' : 'Complete inputs first'}</small></div>
+              <div><small>Maintain current weight</small><strong>{e.complete ? e.min : `${e.min}–${e.max}`}</strong><small>kcal / day</small></div>
+              <div><small>{focus === 'fat-loss' ? 'Fat loss food target' : 'Maintenance food target'}</small><strong>{target?.kcal ?? '—'}</strong><small>{target ? 'kcal / day' : 'Select equation & activity'}</small></div>
             </div>
+            {target && <p className="fineprint">{focus === 'fat-loss'
+              ? `${target.deficit}% below estimated maintenance · ${target.maintenance - target.kcal} fewer kcal per day. Review your target as your measurements change.`
+              : 'Matches estimated maintenance · no calorie deficit applied.'}</p>}
             <p className="fineprint">Simplified Mifflin–St Jeor equation. Resting energy is the estimate at rest; maintenance includes assumed daily activity. Neither is a precise measurement.</p>
           </div>
+          {focus === 'fat-loss' && <div className="profile-fat-loss-note">
+            <Flame size={20} aria-hidden="true" />
+            <div><strong>Follow more than the scales</strong><p>Body fat percentage cannot be measured from height and weight alone. Look at waist measurements and strength progress alongside your weight trend.</p></div>
+          </div>}
           {e.complete && !target && <p className="warning">This calculation needs individual review. KGM-FIT only creates automatic food targets from 1,500 to 4,000 kcal; those limits do not mean every target inside the range suits everyone. Save your details and discuss an appropriate target with a dietitian.</p>}
       </section>
       <section role="tabpanel" tabIndex={0} id={`${id}-panel-meals`} aria-labelledby={`${id}-tab-meals`} hidden={tab !== 'meals'}>

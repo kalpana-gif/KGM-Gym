@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { initialProfile, type Profile } from '../types';
-import { addDays, energy, localDate, macroTargets, nutrients, proposedTarget, resting, total } from './calories';
+import { addDays, energy, localDate, macroTargets, nutrients, nutritionFocus, proposedTarget, resting, total } from './calories';
 import { catalog, foodById } from '../data/catalog';
 import { parseFoodText } from './parser';
 import { allowed, makePlan, shoppingList } from './plans';
@@ -18,6 +18,25 @@ describe('energy and food calculations', () => {
     const target=proposedTarget({...initialProfile,sex:'female',activity:'light'},'2026-11-21')!;
     const m=macroTargets(target);
     expect(m.protein*4+m.carbs*4+m.fat*9).toBeCloseTo(target.kcal,8);
+  });
+  it('separates fat loss from maintenance without replacing current weight with goal weight', () => {
+    const p: Profile = {...initialProfile, sex:'male', activity:'sedentary', targetWeight:85};
+    const fatLoss = proposedTarget(p,'2026-11-24')!;
+    expect(fatLoss).toMatchObject({maintenance:2441, kcal:2148, deficit:12});
+    const maintenance = proposedTarget({...p, focus:'maintain'},'2026-11-24')!;
+    expect(maintenance).toMatchObject({maintenance:2441, kcal:2441, deficit:0});
+    expect(proposedTarget({...p, targetWeight:90},'2026-11-24')).toEqual(fatLoss);
+    expect(proposedTarget({...p, weight:90},'2026-11-24')!.kcal).toBeLessThan(fatLoss.kcal);
+    expect(proposedTarget({...p, sex:'unspecified'},'2026-11-24')).toBeNull();
+    expect(proposedTarget({...p, activity:'unspecified', focus:'maintain'},'2026-11-24')).toBeNull();
+  });
+  it('preserves the intent of profiles saved before focus was added', () => {
+    const legacy: Profile = {...initialProfile, sex:'male', activity:'sedentary'};
+    delete legacy.focus;
+    expect(nutritionFocus(legacy)).toBe('fat-loss');
+    expect(proposedTarget(legacy,'2026-11-24')!.kcal).toBe(2148);
+    expect(nutritionFocus({...legacy, deficit:0})).toBe('maintain');
+    expect(proposedTarget({...legacy, deficit:0},'2026-11-24')!.kcal).toBe(2441);
   });
   it('scales food by edible grams, distinguishes raw and cooked rice, and includes recipe oil', () => {
     const rice=foodById('rice-white');

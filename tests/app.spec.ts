@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 async function captureDashboard(page:Page,path:string) {
   const dismiss=page.getByRole('button',{name:'Dismiss message'});
-  if(await dismiss.count()) {
-    await dismiss.last().click();
-    await expect(page.locator('.toast')).toHaveCount(0);
+  while(await dismiss.count()) {
+    await dismiss.first().click();
+    await expect(page.locator('.Toastify__toast[data-in="false"]')).toHaveCount(0);
   }
+  await expect(page.locator('.Toastify__toast')).toHaveCount(0);
   for(const card of await page.locator('.diary-card:visible').all()) {
     await card.scrollIntoViewIfNeeded();
     await expect(card).toHaveCSS('opacity','1');

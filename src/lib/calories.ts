@@ -18,13 +18,18 @@ export function energy(p: Profile) {
     min: Math.round(Math.min(...values)), max: Math.round(Math.max(...values)),
     complete: p.sex !== 'unspecified' && p.activity !== 'unspecified' };
 }
+export function nutritionFocus(p: Profile): NonNullable<Profile['focus']> {
+  // Existing profiles used a zero deficit to select maintenance.
+  return p.focus ?? (p.deficit === 0 ? 'maintain' : 'fat-loss');
+}
 export function proposedTarget(p: Profile, date: string): Target | null {
   if (!energy(p).complete || !Number.isFinite(p.deficit) || p.deficit < 0 || p.deficit > 15) return null;
   const maintenance = energy(p).min;
-  const kcal = Math.round(maintenance * (1 - p.deficit / 100));
+  const deficit = nutritionFocus(p) === 'maintain' ? 0 : p.deficit;
+  const kcal = Math.round(maintenance * (1 - deficit / 100));
   // A conservative product limit, not a universal medical threshold.
   if (kcal < 1500 || kcal > 4000) return null;
-  return { date, kcal, maintenance, deficit: p.deficit, proteinPercent: p.proteinPercent, fatPercent: p.fatPercent };
+  return { date, kcal, maintenance, deficit, proteinPercent: p.proteinPercent, fatPercent: p.fatPercent };
 }
 export function nutrients(food: Food, grams: number) {
   const ratio = grams / 100;

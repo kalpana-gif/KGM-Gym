@@ -90,9 +90,6 @@
   .app-shell:has(+ .meal-fab) main {
     padding-bottom:calc(188px + env(safe-area-inset-bottom));
   }
-  .app-shell ~ .toast-anchor {
-    bottom:calc(182px + env(safe-area-inset-bottom));
-  }
 }
 
 @media (max-width:359px) {

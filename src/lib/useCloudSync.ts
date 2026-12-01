@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CloudSyncError, sync, type CloudSyncState } from './cloud';
 import { pending } from './db';
+import { notify } from './notifications';
 
 export function useCloudSync(owner: string, guestOwner: string, authRevision: number) {
   const [state, setState] = useState<CloudSyncState>({ owner, status: 'device', message: 'Saved on this device', pending: 0 });
   const requestRef = useRef<() => Promise<void>>(async () => {});
-  const syncNow = useCallback(() => requestRef.current(), []);
+  const stateRef = useRef(state);
+  const syncNow = useCallback(async () => {
+    await requestRef.current();
+    if (stateRef.current.status === 'synced') notify.success('Your saved changes are synced.');
+    else if (stateRef.current.status === 'offline') notify.info(stateRef.current.message);
+  }, []);
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
@@ -15,8 +21,17 @@ export function useCloudSync(owner: string, guestOwner: string, authRevision: nu
     let succeeded = false;
     let failures = 0;
     let lastSyncedAt: string | undefined;
+    let lastIssue = '';
     const publish = (next: Omit<CloudSyncState, 'owner'>) => {
-      if (active) setState({ owner, ...next, lastSyncedAt });
+      if (active) {
+        const current = { owner, ...next, lastSyncedAt };
+        stateRef.current = current;setState(current);
+        if ((next.status === 'error' || next.status === 'conflict') && next.message !== lastIssue) {
+          lastIssue = next.message;
+          if (next.status === 'conflict') notify.warning(next.message);
+          else notify.error(next.message);
+        } else if (next.status === 'synced') lastIssue = '';
+      }
     };
     const schedule = (delay: number) => {
       window.clearTimeout(timer);

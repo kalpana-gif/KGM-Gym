@@ -21,13 +21,13 @@ export function SlidingContent({ children, activeKey, direction }: { children: R
   </div>;
 }
 
-export function PageTransition({ children }: { children: ReactNode }) {
+export function PageTransition({ children, direction = 1 }: { children: ReactNode; direction?: number }) {
   const reduce = useReducedMotion();
   return <motion.div
     className="page-transition"
-    initial={reduce ? false : { opacity: 0, y: 12 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: reduce ? 0 : .24, ease: [.22, 1, .36, 1] }}
+    initial={reduce ? false : { opacity: 0, x: direction * 14, y: 6 }}
+    animate={{ opacity: 1, x: 0, y: 0 }}
+    transition={{ duration: reduce ? 0 : .3, ease: [.22, 1, .36, 1] }}
   >{children}</motion.div>;
 }
 

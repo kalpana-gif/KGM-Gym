@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Flame, Plus, LayoutDashboard, Utensils, CalendarDays, Dumbbell, ChartNoAxesCombined, History as HistoryIcon, CircleUserRound, Cloud, CloudCheck, CloudUpload, CircleAlert, WifiOff, X } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { Flame, Plus, LayoutDashboard, Utensils, CalendarDays, Dumbbell, ChartNoAxesCombined, History as HistoryIcon, CircleUserRound, Cloud, CloudCheck, CloudUpload, CircleAlert, WifiOff } from 'lucide-react';
 import { Context } from './context';
 import { catalog } from './data/catalog';
 import { conflicts, records } from './lib/db';
@@ -23,6 +23,9 @@ import BusyIndicator from './components/BusyIndicator';
 import DotSpinner from './components/DotSpinner';
 import { PageTransition } from './components/motion';
 import MobileNavigation from './components/MobileNavigation';
+import DesktopNavigation from './components/DesktopNavigation';
+import Notifications from './components/Notifications';
+import { notify } from './lib/notifications';
 
 const pages = [{ key:'today',label:'Today',icon:LayoutDashboard },{ key:'food',label:'Food',icon:Utensils },{ key:'history',label:'History',icon:HistoryIcon },{ key:'plan',label:'Meal plan',icon:CalendarDays },{ key:'workouts',label:'Workouts',icon:Dumbbell },{ key:'progress',label:'Progress',icon:ChartNoAxesCombined }];
 const currentPage = () => pages.find(p=>`/${p.key}`===window.location.pathname)?.key ?? 'today';
@@ -41,12 +44,18 @@ export default function App() {
   const [snapshot,setSnapshot]=useState<{ owner:string; rows:LocalRecord[] }>({ owner,rows:[] });
   const [loading,setLoading]=useState(true); const [loadError,setLoadError]=useState('');
   const [page,setPage]=useState(currentPage);
+  const pageRef=useRef(page);
+  const [pageDirection,setPageDirection]=useState(1);
+  const selectPage=useCallback((next:string)=>{
+    if(next===pageRef.current)return;
+    setPageDirection(pages.findIndex(item=>item.key===next)>pages.findIndex(item=>item.key===pageRef.current)?1:-1);
+    pageRef.current=next;setPage(next);
+  },[]);
   const [date,setDate]=useState(localDate());
   const [modal,setModal]=useState<'profile'|'account'|null>(null);
   const [authError,setAuthError]=useState(() => authLinkError(new URL(window.location.href)) ?? '');
   const [composer,setComposer]=useState<{ slot?:Meal['slot']; meal?:LocalRecord<Meal>; food?:Food; initialMode?:'manual'|'text'|'photo' }|null>(null);
   const mealFab=useRef<HTMLButtonElement>(null);
-  const [notification,setNotification]=useState('');
   const [pendingTasks,setPendingTasks]=useState(0);
   const [online,setOnline]=useState(navigator.onLine);
   const [authReady,setAuthReady]=useState(() => !supabase || Boolean(savedAccountOwner()));
@@ -69,19 +78,18 @@ export default function App() {
     window.history.replaceState({},'',url.pathname+url.search+url.hash);
     setModal('account');
   },[authError]);
-  const toast=useCallback((s:string)=>setNotification(s),[]);
   const run=useCallback(async(task:()=>Promise<unknown>,message?:string)=>{
     setPendingTasks(count=>count+1);
-    try { await task(); if(message) toast(message); } catch(error) { toast(error instanceof Error?error.message:'Something went wrong. Please try again.'); }
+    try { await notify.track(task,{ success:message,loading:!document.querySelector('dialog[open]') }); } catch { /* The shared notification service reports the error. */ }
     finally { setPendingTasks(count=>count-1); }
-  },[toast]);
+  },[]);
   const refresh=useCallback(async()=>{
     const requested=owner;
     try {
       const [rows,conflictData]=await Promise.all([records(requested),conflicts(requested)]);
       if(ownerRef.current!==requested)return;
       setSnapshot({ owner:requested,rows });setConflictRows(conflictData);setLoading(false);setLoadError('');
-    } catch { if(ownerRef.current===requested){ setLoading(false);setLoadError('Local storage could not open. Enable site storage or leave private browsing, then reload.'); } }
+    } catch { if(ownerRef.current===requested){ const message='Local storage could not open. Enable site storage or leave private browsing, then reload.';setLoading(false);setLoadError(message);notify.error(message); } }
   },[owner]);
   useEffect(()=>{
     setLoading(true);setConflictRows([]);void refresh();
@@ -164,15 +172,14 @@ export default function App() {
   useEffect(()=>{
     const update=()=>setOnline(navigator.onLine);
     window.addEventListener('online',update);window.addEventListener('offline',update);
-    const navigate=()=>setPage(currentPage());window.addEventListener('popstate',navigate);
+    const navigate=()=>selectPage(currentPage());window.addEventListener('popstate',navigate);
     return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);window.removeEventListener('popstate',navigate);};
-  },[]);
-  useEffect(()=>{ if(!notification)return;const timer=window.setTimeout(()=>setNotification(''),7000);return()=>window.clearTimeout(timer);},[notification]);
+  },[selectPage]);
   const rows=snapshot.owner===owner?snapshot.rows:[];
   const profile=useMemo(()=> (rows.filter(r=>r.entity==='profiles').sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt))[0]?.data as Profile|undefined)??initialProfile,[rows]);
   const target=useMemo(()=> rows.filter(r=>r.entity==='daily_targets'&&(r.data as Target).date<=date).sort((x,y)=>(y.data as Target).date.localeCompare((x.data as Target).date)||y.modifiedAt.localeCompare(x.modifiedAt))[0]?.data as Target|undefined,[rows,date]);
   const foods=useMemo(()=> [...catalog,...rows.filter(r=>r.entity==='custom_foods'||r.entity==='recipes').map(r=>r.data as Food)],[rows]);
-  const navigate=(key:string)=>{setPage(key);window.history.pushState({},'',key==='today'?'/':`/${key}`);window.scrollTo({top:0,behavior:reduce?'instant':'smooth'});};
+  const navigate=(key:string)=>{if(key===pageRef.current)return;selectPage(key);window.history.pushState({},'',key==='today'?'/':`/${key}`);window.scrollTo({top:0,behavior:reduce?'instant':'smooth'});};
   const openFood=(slot?:Meal['slot'],meal?:LocalRecord<Meal>,food?:Food)=>{
     if(!meal){setComposer({slot,food});return;}
     const requestedOwner=owner;
@@ -191,14 +198,14 @@ export default function App() {
     : online?'Saved on device':'Offline mode';
   const StatusIcon = !online ? WifiOff : syncIssue ? CircleAlert : syncState.status === 'synced' ? CloudCheck : CloudUpload;
   const content=page==='food'?<FoodPage/>:page==='history'?<History/>:page==='plan'?<Plan/>:page==='workouts'?<Workouts/>:page==='progress'?<Progress/>:<Today/>;
-  return <Context.Provider value={{owner,rows,profile,date,setDate,target,foods,toast,run,working:pendingTasks>0,openProfile:()=>setModal('profile'),openAccount:()=>setModal('account'),openFood,navigate,conflicts:conflictRows,syncState,syncNow}}>
+  return <Context.Provider value={{owner,rows,profile,date,setDate,target,foods,notify,run,working:pendingTasks>0,openProfile:()=>setModal('profile'),openAccount:()=>setModal('account'),openFood,navigate,conflicts:conflictRows,syncState,syncNow}}>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-body">
           <a className="brand" href="/" onClick={e=>{e.preventDefault();navigate('today');}}><span><Flame size={24}/></span>KGM<span className="brand-fit">-FIT</span><small>YOUR EVERYDAY COMPANION</small></a>
           <div className="nav-label">YOUR SPACE</div>
-          <nav aria-label="Main navigation">{pages.map(p=><motion.button key={p.key} aria-current={page===p.key?'page':undefined} className={page===p.key?'active':''} whileTap={reduce?undefined:{scale:.98}} onClick={()=>navigate(p.key)}>{page===p.key&&<motion.span aria-hidden="true" className="nav-highlight" layoutId="desktop-nav" transition={{type:'spring',stiffness:420,damping:36,duration:reduce?0:undefined}}/>}<p.icon size={20}/><span>{p.label}</span>{page===p.key&&<i/>}</motion.button>)}</nav>
+          <DesktopNavigation page={page} items={pages}/>
         </div>
         <div className="sidebar-note"><Flame size={24}/><h3>A little better,<br/>every day.</h3><p>You don’t have to change everything to change something.</p><div className="palette-dots" aria-hidden="true"><i/><i/><i/><i/></div></div>
       </aside>
@@ -219,7 +226,7 @@ export default function App() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1}><DatePicker value={date} onChange={setDate} timezone={profile.timezone} navigation />
-          {loadError?<div className="warning">{loadError}</div>:loading||!authReady?<div className="loading"><BusyIndicator title="Opening your space…" detail="Getting your diary ready." /></div>:<PageTransition key={`${owner}:${page}`}>{content}</PageTransition>}
+          {loadError?<div className="warning">{loadError}</div>:loading||!authReady?<div className="loading"><BusyIndicator title="Opening your space…" detail="Getting your diary ready." /></div>:<PageTransition key={`${owner}:${page}`} direction={pageDirection}>{content}</PageTransition>}
           <footer className="page-footer"><span><Flame size={14}/>KGM-FIT</span><p>Small steps. Lasting change.</p><button className="text-btn" onClick={()=>setModal('account')}>Privacy & your data</button></footer>
         </main>
       </div>
@@ -228,12 +235,9 @@ export default function App() {
     {!composer&&!modal&&!loading&&authReady&&!loadError&&<motion.button ref={mealFab} type="button" className="meal-fab" aria-label="Add meal from photo" title="Take a photo and estimate meal calories" whileTap={reduce?undefined:{scale:.95}} onClick={()=>setComposer({initialMode:'photo'})}>
       <Plus size={30} strokeWidth={2} aria-hidden="true"/>
     </motion.button>}
-    {pendingTasks>0&&!composer&&!modal&&<div className="app-activity"><BusyIndicator title="Updating your space…" detail="Finishing your changes." /></div>}
     {composer&&<FoodComposer {...composer} close={()=>{setComposer(null);if(composer.initialMode==='photo')requestAnimationFrame(()=>mealFab.current?.focus({preventScroll:true}));}}/>}
     {modal==='profile'&&<ProfileEditor close={()=>setModal(null)}/>}
     {modal==='account'&&<AccountPanel close={()=>{setModal(null);setAuthError('');}} guestOwner={guestOwner} rotateGuest={rotateGuest} authError={authError}/>}
-    <div className="toast-anchor"><AnimatePresence>{notification&&<motion.div key={notification} className="toast" role="status"
-      initial={reduce?false:{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={{opacity:0,y:reduce?0:6}} transition={{duration:reduce?0:.18}}
-    ><span>{notification}</span><button className="icon-btn" aria-label="Dismiss message" onClick={()=>setNotification('')}><X size={16}/></button></motion.div>}</AnimatePresence></div>
+    <Notifications/>
   </Context.Provider>;
 }

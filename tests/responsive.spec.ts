@@ -24,10 +24,11 @@ async function fits(page: Page, label: string) {
 
 async function dismissToast(page: Page) {
   const dismiss = page.getByRole('button', { name: 'Dismiss message' });
-  if (await dismiss.count()) {
-    await dismiss.last().click();
-    await expect(page.locator('.toast')).toHaveCount(0);
+  while (await dismiss.count()) {
+    await dismiss.first().click();
+    await expect(page.locator('.Toastify__toast[data-in="false"]')).toHaveCount(0);
   }
+  await expect(page.locator('.Toastify__toast')).toHaveCount(0);
 }
 
 async function capture(page: Page, name: string) {
